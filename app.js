@@ -86,12 +86,17 @@ function resize(a,b){if(a>0&&P.S.length<6){P.src.push('Warehouse '+(P.S.length+1
  if(b<0&&P.D.length>2){P.dst.pop();P.D.pop();P.C.forEach(r=>r.pop())}go()}
 function reset(){P=DEF();go()}
 /* ---------- formulation text ---------- */
-function formulation(){const m=P.S.length,n=P.D.length;
+function formulation(){const m=P.S.length,n=P.D.length,a=sum(P.S),b=sum(P.D),sg=a>b?'≤':'=',dg=b>a?'≤':'=';
+ const sx=(i,j)=>`x<sub>${i}${j}</sub>`,line=c=>c.length<=3?c.join(' + '):c[0]+'+…+'+c[c.length-1];
+ const terms=P.C.flat().map((c,k)=>`${c}${sx(Math.floor(k/n)+1,k%n+1)}`),full=m*n<=12?terms.join(' + '):terms.slice(0,4).join(' + ')+' + …';
  $('#dv').innerHTML=`x<sub>ij</sub> = units shipped from warehouse <i>i</i> (1…${m}) to customer <i>j</i> (1…${n}), x<sub>ij</sub> ≥ 0.<br>${m*n} variables.`;
- $('#obj').innerHTML=`Minimize Z = Σ<sub>i</sub> Σ<sub>j</sub> c<sub>ij</sub> x<sub>ij</sub><br>c<sub>ij</sub> = cost per unit on route i→j`;
- $('#con').innerHTML=`Supply: Σ<sub>j</sub> x<sub>ij</sub> ≤ s<sub>i</sub> (${m} constraints)<br>Demand: Σ<sub>i</sub> x<sub>ij</sub> = d<sub>j</sub> (${n} constraints)<br>Non-negativity: x<sub>ij</sub> ≥ 0`;
- const sp=P.S.map((s,i)=>`x<sub>${i+1}1</sub>+…+x<sub>${i+1}${n}</sub> ≤ ${s}`).join('<br>'),dp=P.D.map((d,j)=>`x<sub>1${j+1}</sub>+…+x<sub>${m}${j+1}</sub> = ${d}`).join('<br>');
- $('#lp').innerHTML=`Min Z = ${P.C.flat().slice(0,4).map((c,k)=>`${c}x<sub>${Math.floor(k/n)+1}${k%n+1}</sub>`).join(' + ')} + …<br>s.t. ${sp}<br>${dp}<br>x<sub>ij</sub> ≥ 0`}
+ $('#obj').innerHTML=`Minimize Z = Σ<sub>i</sub> Σ<sub>j</sub> c<sub>ij</sub> x<sub>ij</sub><br>c<sub>ij</sub> = cost per unit on route i→j<br>Z = ${full}`;
+ const note=a>b?`<br><i>Total supply (${a}) is more than total demand (${b}), so the solver adds a dummy customer with cost 0 to absorb the ${a-b} spare units.</i>`
+  :b>a?`<br><i>Total demand (${b}) is more than total supply (${a}), so the solver adds a dummy warehouse with supply ${b-a} and cost 0. Units it "ships" are the shortage (unmet demand).</i>`
+  :`<br><i>Total supply equals total demand (${a}), so no dummy row or column is needed.</i>`;
+ $('#con').innerHTML=`Supply: Σ<sub>j</sub> x<sub>ij</sub> ${sg} s<sub>i</sub> (${m} constraint${m>1?'s':''})<br>Demand: Σ<sub>i</sub> x<sub>ij</sub> ${dg} d<sub>j</sub> (${n} constraint${n>1?'s':''})<br>Non-negativity: x<sub>ij</sub> ≥ 0${note}`;
+ const sp=P.S.map((s,i)=>`${line(P.D.map((_,j)=>sx(i+1,j+1)))} ${sg} ${s}`).join('<br>'),dp=P.D.map((d,j)=>`${line(P.S.map((_,i)=>sx(i+1,j+1)))} ${dg} ${d}`).join('<br>');
+ $('#lp').innerHTML=`Min Z = ${full}<br>s.t. ${sp}<br>${dp}<br>x<sub>ij</sub> ≥ 0`}
 /* ---------- steps ---------- */
 const NAMES={nwc:'Northwest Corner',lcm:'Least Cost',vam:"Vogel's Approximation (VAM)",modi:'MODI (u-v) optimization'};
 const RULES={nwc:'<ol><li>Start at the top-left (north-west) cell.</li><li>Allocate min(supply, demand).</li><li>Cross out the used-up row (move down) or column (move right).</li><li>Repeat until all supply and demand are used.</li></ol>Fast, but it <b>ignores costs</b>, so the start is usually expensive.',
@@ -116,8 +121,8 @@ function showF(){const f=F[fi],q=R.q;$('#sl').value=fi;$('#ftitle').textContent=
  $('#ftbl').innerHTML=tbl(q,f.X,f);$('#fnet').innerHTML=net(q,f.X,f.hot||(f.L&&f.L[0]));$('#fcost').textContent='Total cost = '+f.c}
 /* ---------- results ---------- */
 function results(){const{q,Xf,c0,cf,its}=R,sv=c0-cf,pct=c0?(100*sv/c0).toFixed(1):0;
- $('#kpis').innerHTML=`<div class=kpi class="r"><span>Cost before (initial)</span><b>${c0}</b></div><div class="kpi"><span>Cost after (optimal)</span><b>${cf}</b></div><div class="kpi g"><span>Saving</span><b>${sv} (${pct}%)</b></div><div class="kpi"><span>MODI iterations</span><b>${its.length-1}</b></div>`;
- $('#otbl').innerHTML=tbl(q,Xf.map(r=>r.map(x=>x||null)),{});
+ $('#kpis').innerHTML=`<div class="kpi"><span>Cost before (initial)</span><b>${c0}</b></div><div class="kpi"><span>Cost after (optimal)</span><b>${cf}</b></div><div class="kpi g"><span>Saving (% of initial cost)</span><b>${sv} (${pct}%)</b></div><div class="kpi"><span>MODI iterations</span><b>${its.length-1}</b></div>`;
+ $('#otbl').innerHTML=tbl(q,Xf,{});
  const rt=[];Xf.forEach((r,i)=>r.forEach((x,j)=>{if(x>0)rt.push(`<tr><td>${q.src[i]} → ${q.dst[j]}</td><td>${x}</td><td>${q.C[i][j]}</td><td>${x*q.C[i][j]}</td></tr>`)}));
  $('#routes').innerHTML=`<table><tr><th>Route</th><th>Units</th><th>Cost/unit</th><th>Subtotal</th></tr>${rt.join('')}<tr><th colspan=3>Total</th><th>${cf}</th></tr></table>`;
  $('#onet').innerHTML=net(q,Xf);const last=its[its.length-1],unused=[];
@@ -126,8 +131,9 @@ function results(){const{q,Xf,c0,cf,its}=R,sv=c0-cf,pct=c0?(100*sv/c0).toFixed(1
  $('#interp').innerHTML=`<ul><li>The cheapest plan ships <b>${Xf.flat().filter(x=>x>0).length} routes</b> for a total of <b>${cf}</b>. Starting from the ${NAMES[initM()]} solution (${c0}), optimization saves <b>${sv}</b> (${pct}%).</li>
  <li><b>Why optimal?</b> Every unused route has reduced cost Δ ≥ 0: sending even one unit on it would not lower cost.${ties?` ${ties} unused route(s) have Δ = 0, so alternative optimal plans exist.`:''}</li>
  ${u2.length?`<li><b>Closest unused routes:</b> ${u2.map(x=>`${q.src[x.i]}→${q.dst[x.j]} becomes attractive only if its cost drops by more than ${+x.d.toFixed(2)}`).join('; ')}.</li>`:''}
- ${q.src.concat(q.dst).some(n=>n.startsWith('Dummy'))?'<li>The <b>dummy</b> node absorbs the imbalance: units "shipped" to/from it are unused stock or unmet demand and cost nothing.</li>':''}
- <li>Business meaning: use this plan to dispatch stock; the shadow values u, v show how the cost of one extra unit differs between locations.</li></ul>`}
+ ${q.src.concat(q.dst).some(n=>n.startsWith('Dummy'))?'<li>The <b>dummy</b> node absorbs the imbalance: units "shipped" to a dummy customer are unused stock, and units from a dummy warehouse are the shortage (unmet demand). Both cost nothing, so they are not real deliveries.</li>':''}
+ <li><b>Reading u and v:</b> on every used route u<sub>i</sub> + v<sub>j</sub> = c<sub>ij</sub>, so u and v are the shadow values of each warehouse and customer. For an unused route, Δ<sub>ij</sub> = c<sub>ij</sub> − u<sub>i</sub> − v<sub>j</sub> is how much the total cost would change per unit sent on it. Δ = 0 on an unused route signals an alternative optimal plan.</li>
+<li>Business meaning: use this plan to dispatch stock and watch the routes with the smallest positive Δ, since they are the first to become worth using if costs change.</li></ul>`}
 /* ---------- what-if ---------- */
 function whatOpts(){let o='';P.C.forEach((r,i)=>r.forEach((_,j)=>o+=`<option value="c.${i}.${j}">Cost ${P.src[i]} → ${P.dst[j]}</option>`));
  P.S.forEach((_,i)=>o+=`<option value="s.${i}.0">Supply of ${P.src[i]}</option>`);P.D.forEach((_,j)=>o+=`<option value="d.0.${j}">Demand of ${P.dst[j]}</option>`);const old=$('#wp').value;$('#wp').innerHTML=o;if(old)$('#wp').value=old;if(!$('#wp').value)$('#wp').selectedIndex=0}
@@ -136,22 +142,24 @@ function what(){const[t,i,j]=$('#wp').value.split('.');const I=+i,J=+j,base=t=='
  const lo=0,hi=t=='c'?Math.max(20,base*2):Math.ceil(base*2),sl=$('#ws');sl.min=lo;sl.max=hi;if(sl.dataset.k!=$('#wp').value){sl.value=base;sl.dataset.k=$('#wp').value}
  const v=+sl.value;$('#wv').textContent=`${v} (base ${base})`;const r=solve(withVal(t,I,J,v),'vam'),b=R.cf;
  $('#wk').innerHTML=`<div class=kpi><span>Optimal cost at ${v}</span><b>${r.cf}</b></div><div class="kpi ${r.cf>b?'r':'g'}"><span>Change vs base</span><b>${r.cf-b>0?'+':''}${r.cf-b}</b></div>`;
- $('#wt').innerHTML=tbl(r.q,r.Xf.map(x=>x.map(y=>y||null)));
+ $('#wt').innerHTML=tbl(r.q,r.Xf);
  const pts=[];const step=Math.max(1,Math.round((hi-lo)/24));for(let x=lo;x<=hi;x+=step)pts.push([x,solve(withVal(t,I,J,x),'vam').cf]);
  const ys=pts.map(p=>p[1]),y0=Math.min(...ys),y1=Math.max(...ys)||1,W=520,H=260,X=x=>40+(W-60)*(x-lo)/(hi-lo||1),Y=y=>H-30-(H-60)*(y-y0)/((y1-y0)||1);
  $('#wc').innerHTML=`<svg viewBox="0 0 ${W} ${H}" width="100%"><polyline fill="none" stroke="#0b6e6e" stroke-width="2.5" points="${pts.map(p=>X(p[0])+','+Y(p[1])).join(' ')}"/><circle cx="${X(v)}" cy="${Y(r.cf)}" r="6" fill="#e08a00"/><text x="40" y="14">Optimal cost vs parameter (min ${y0}, max ${y1})</text><text x="${W/2}" y="${H-6}" text-anchor="middle">parameter value</text></svg>`;
- $('#wn').innerHTML=t=='c'?`Reading: a flat part means the route is not used (cost can rise freely); a slope means each extra AED on this route raises total cost by the units shipped on it. The kink shows where the optimal plan switches routes.`:`Reading: changing ${t=='s'?'supply':'demand'} shifts the whole plan; if total supply &lt; demand a dummy warehouse represents unmet demand.`}
+ {const pp=withVal(t,I,J,v),sa=sum(pp.S),da=sum(pp.D),sh=sa<da?` <b>Note:</b> at this setting total supply (${sa}) is below total demand (${da}), so the ${da-sa} short units go to a dummy warehouse at cost 0. The cost falls only because the shortage is free, not because delivery got cheaper. Treat that part of the curve as unmet demand, not a saving.`:'';
+ $('#wn').innerHTML=(t=='c'?`Reading: a flat part means the route is not used (cost can rise freely); a slope means each extra AED on this route raises total cost by the units shipped on it. The kink shows where the optimal plan switches routes.`:`Reading: changing ${t=='s'?'supply':'demand'} shifts the whole plan; if total supply &lt; demand a dummy warehouse represents the shortage (unmet demand).`)+sh}}
 $('#wp').onchange=()=>{$('#ws').dataset.k='';what()};$('#ws').oninput=what;
 $('#wb').onclick=()=>{const[t,i,j]=$('#wp').value.split('.');if(t=='c'){$('#ws').value=Math.min(+$('#ws').max,+$('#ws').max);what()}};
 /* ---------- comparison ---------- */
 function compare(){const ms=[['nwc','Northwest Corner'],['lcm','Least Cost'],['vam','Vogel (VAM)']],rs=ms.map(([k])=>solve(P,k));
- let h='<table><tr><th>Initial method</th><th>Initial cost</th><th>MODI iterations</th><th>Optimal cost</th><th>Extra cost vs optimal</th></tr>';
- rs.forEach((r,i)=>h+=`<tr><td>${ms[i][1]}</td><td>${r.c0}</td><td>${r.its.length-1}</td><td>${r.cf}</td><td>${r.c0-r.cf} (${r.cf?(100*(r.c0-r.cf)/r.cf).toFixed(1):0}%)</td></tr>`);h+='</table>';
+ let h='<table><tr><th>Initial method</th><th>Initial cost</th><th>MODI iterations</th><th>Optimal cost</th><th>Extra cost vs optimal (% of initial cost)</th></tr>';
+ rs.forEach((r,i)=>h+=`<tr><td>${ms[i][1]}</td><td>${r.c0}</td><td>${r.its.length-1}</td><td>${r.cf}</td><td>${r.c0-r.cf} (${r.c0?(100*(r.c0-r.cf)/r.c0).toFixed(1):0}%)</td></tr>`);h+='</table>';
  const best=rs[0].cf;$('#cmp').innerHTML=`<div class=card><h3>Non-optimal vs optimized solutions</h3>${h}<br>${bars([...ms.map(m=>m[1]+' (initial)'),'Optimal (MODI)'],[...rs.map(r=>r.c0),best],['#c8453b','#c8453b','#c8453b','#0b6e6e'])}
  <p>All three methods reach the same optimal cost (<b>${best}</b>). Northwest Corner ignores costs, so it usually starts worst; VAM uses penalties and usually starts closest to the optimum, needing the fewest MODI iterations.</p></div>`}
 /* ---------- control ---------- */
 function seg(){$('#seg').innerHTML=['nwc','lcm','vam','modi'].map((k,i)=>`<button class="seg ${METH==k?'on':''}" onclick="METH='${k}';fi=0;go()">${i+1}. ${NAMES[k]}</button>`).join('');$('#startl').style.display=METH=='modi'?'':'none'}
-function go(){seg();drawInputs();formulation();R=solve(P,initM());frames();showF();results();compare();whatOpts()}
+function stopPlay(){if(timer){clearInterval(timer);timer=null;$('#play').textContent='▶ Play'}}
+function go(){stopPlay();seg();drawInputs();formulation();R=solve(P,initM());frames();showF();results();compare();whatOpts()}
 $('#mstart').onchange=()=>{fi=0;go()};$('#prev').onclick=()=>{fi=Math.max(0,fi-1);showF()};$('#next').onclick=()=>{fi=Math.min(F.length-1,fi+1);showF()};
 $('#sl').oninput=e=>{fi=+e.target.value;showF()};
 $('#play').onclick=()=>{if(timer){clearInterval(timer);timer=null;$('#play').textContent='▶ Play';return}$('#play').textContent='⏸ Pause';if(fi>=F.length-1)fi=0;
